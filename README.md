@@ -8,19 +8,21 @@ English | [中文](README.zh.md)
 
 **[humanizer](https://github.com/blader/humanizer), but for code.** An agent skill that removes signs of AI-generated code from a repository, and can guard new changes against the same patterns — the structural slop coding agents leave behind when they optimize for "tests pass" instead of "codebase stays healthy."
 
+> **This is a fork** of [LeonardNJU/code-humanizer](https://github.com/LeonardNJU/code-humanizer). It adds Tier 6 (patterns 17–22) for notebooks and analysis scripts: use the library before writing a function, no function that is called only once, no constants the reader has to look up. It also adds a Guard mode rule to touch only what the task needs. The rest is the original work, under the same MIT license. The Chinese README describes the original version.
+
 ## Install
 
 One command, picks your agents for you (Claude Code, Codex, Cursor, Cline, Gemini, Copilot, and more):
 
 ```bash
-npx skills add LeonardNJU/code-humanizer
+npx skills add anindtz/code-humanizer
 ```
 
 Or drop it in by hand — the skill is a single `SKILL.md`, no build step, no dependencies:
 
 ```bash
 # Claude Code
-git clone https://github.com/LeonardNJU/code-humanizer ~/.claude/skills/code-humanizer
+git clone https://github.com/anindtz/code-humanizer ~/.claude/skills/code-humanizer
 ```
 
 Any harness that reads `SKILL.md` agent skills works the same way.
@@ -32,6 +34,7 @@ Any harness that reads `SKILL.md` agent skills works the same way.
 > deslop pkg/report.py — you have my approval to fix
 > this repo was vibe-coded, humanize it (report first)
 > implement this change with code-humanizer guard
+> simplify this notebook with code-humanizer, too many functions
 > keep experiments/ exploratory, but guard changes under src/
 ```
 
@@ -45,7 +48,7 @@ Exploratory work may keep deliberate temporary duplication, hard-coded values, o
 
 ## What it catches
 
-The prose humanizer catalogs AI *writing* tells (em-dashes, "it's not just X, it's Y", rule-of-three). This catalogs AI *coding* tells — 16 numbered patterns in 5 tiers, each with detection signals and before/after examples in [SKILL.md](SKILL.md):
+The prose humanizer catalogs AI *writing* tells (em-dashes, "it's not just X, it's Y", rule-of-three). This catalogs AI *coding* tells — 22 numbered patterns in 6 tiers, each with detection signals and before/after examples in [SKILL.md](SKILL.md):
 
 ### The patterns
 
@@ -90,6 +93,17 @@ The prose humanizer catalogs AI *writing* tells (em-dashes, "it's not just X, it
 | 15 | **Tests that assert the mock** | every collaborator mocked; the test can never fail for a real reason |
 | 16 | **Trivial or duplicated assertions** | asserting literals; the same case re-tested under three names |
 
+**Tier 6 — Notebooks and analysis scripts** *(added in this fork)*
+
+| # | Pattern | The tell |
+|---|---------|----------|
+| 17 | **Own function where a library has one** | a hand-written Holm correction, metric or scaler that statsmodels or scikit-learn already provides |
+| 18 | **Function or class used once** | `load_data()`, `plot_forecast()`, `main()`, each called from one place |
+| 19 | **Values the reader has to look up** | color constants like `INK`; horizons imported from a settings module |
+| 20 | **Layout that hides the analysis** | long cells with several outputs; all figures at the end |
+| 21 | **Text that explains the notebook** | "This notebook contains..."; a comment on every block |
+| 22 | **Generic or invented names** | `utils.py`, `helpers.py`; home-made translations of technical terms |
+
 Every finding gets a severity 0–4, where **1 = present but justified → exempt**: fallbacks with documented reasons, defensive code at trust boundaries, plugin registries, migration-period `_v2`s stay untouched. The catalog is half the skill — the other half matters more:
 
 ## Why it's not just a pattern list
@@ -126,7 +140,7 @@ The take-away matched the skill's premise: agents working under review don't swa
 
 ## Contributing patterns
 
-The catalog is 16 patterns today and will never be finished — agents keep inventing new kinds of slop. If you've hit one that isn't covered, [open an issue](https://github.com/LeonardNJU/code-humanizer/issues) with a minimal before/after example (or a PR — even better). New patterns enter the catalog the same way the original 16 did: a real failing example first, then the rule.
+The catalog is 16 original patterns plus 6 from this fork, and it will never be finished — agents keep inventing new kinds of slop. If you've hit one that isn't covered, [open an issue](https://github.com/LeonardNJU/code-humanizer/issues) with a minimal before/after example (or a PR — even better). New patterns enter the catalog the same way the original 16 did: a real failing example first, then the rule.
 
 ## Star History
 

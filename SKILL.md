@@ -1,7 +1,7 @@
 ---
 name: code-humanizer
-version: 0.2.0
-description: Use when AI-written code needs structural cleanup or when implementing a change under a guard against AI coding slop — duplicated reimplementations of existing helpers, try-import fallbacks, broad exception swallowing, speculative abstraction layers, _v2 copies, dead "for future use" code, narrating comments — including requests to "deslop", "remove AI slop", "humanize code", review an AI-generated PR beyond tests passing, or prevent these patterns in the current change.
+version: 0.3.0
+description: Use when AI-written code needs structural cleanup or when implementing a change under a guard against AI coding slop — duplicated reimplementations of existing helpers, try-import fallbacks, broad exception swallowing, speculative abstraction layers, _v2 copies, dead "for future use" code, narrating comments — or when writing or simplifying a notebook or analysis script with too many functions, hand-written versions of library functions, or constants the reader has to look up — including requests to "deslop", "remove AI slop", "humanize code", "too many functions", "simplify this notebook", review an AI-generated PR beyond tests passing, or prevent these patterns in the current change.
 license: MIT
 compatibility: any-agent
 ---
@@ -17,7 +17,7 @@ Remove signs of AI-generated code from a repository, or prevent the same pattern
 Rules 1–4 govern **cleanup of pre-existing code** in Modes A/B. In Guard mode they apply to any cleanup performed after implementation, not to the requested feature work itself. Rule 5 applies in every mode.
 
 1. **Behavior preservation is absolute.** "Cleanup" that changes behavior is a bug with good intentions. This includes *error types and error timing* — swapping an accidental `AttributeError` for a "nicer" `ValueError` changes behavior for every caller that catches it. If you find a latent bug or an ugly-but-load-bearing behavior: **flag it in the report; never fix it silently as part of cleanup.**
-2. **No tests → no cleanup edits.** Run the test suite first. If it doesn't exist, doesn't pass, or doesn't cover the pre-existing code you'd clean, you may only **report** that debt (Mode A). Offer to write characterization tests first. This does not forbid implementing a requested change in a project whose tests are incomplete; report the verification gap.
+2. **No tests → no cleanup edits.** Run the test suite first. If it doesn't exist, doesn't pass, or doesn't cover the pre-existing code you'd clean, you may only **report** that debt (Mode A). Offer to write characterization tests first. This does not forbid implementing a requested change in a project whose tests are incomplete; report the verification gap. Notebooks and analysis scripts rarely have tests; for those, the output comparison in *Checking a notebook* is the oracle.
 3. **Report before rewriting pre-existing code.** Default to Mode A (scan → report). Only enter Mode B (fix) when the maintainer approves, or was explicit that they want fixes. Guard mode may directly avoid or remove slop introduced by the current change.
 4. **One pattern-class per cleanup commit.** Each commit that removes pre-existing slop handles one kind and passes the full suite. A red test reverts the commit — do not "fix forward" into unrelated code. Ordinary feature commits under Guard mode need not be split by pattern when the prevention is inseparable from the implementation.
 5. **Search before you judge duplication.** Build a mental index of the repo's existing helpers *before* scanning or implementing (grep `utils`, `helpers`, `common`, validators, existing base classes). You cannot recognize a reimplementation if you don't know what exists.
@@ -106,6 +106,61 @@ _BACKENDS = {"text": lambda rows: "\n".join(map(str, rows))}
 **15. Tests that assert the mock** — every collaborator mocked, the assertion checks the mock was called; the test can never fail for a real reason.
 **16. Trivial or duplicated assertions** — asserting literals, or the same case re-tested under three names to inflate coverage.
 
+### Tier 6 — Notebooks and analysis scripts
+
+Applies to code a person reads from top to bottom and has to explain: notebooks, thesis or paper code, course assignments, one-off analysis scripts. It does not apply to packages, services or shared libraries, where functions are the normal unit. Settings written at the top of a notebook count as local, so pattern 7 does not apply to them. A project's own conventions win over this tier.
+
+**17. Own function where a library has one**
+**Signals:** a `def` for a metric, statistical test, p-value correction, scaling, lag or autocorrelation that scikit-learn, statsmodels, SciPy, pandas or NumPy already provides.
+**Rule:** check the installed libraries first and write a function only when none has it. Before swapping, compare the definition (defaults, weights, degrees of freedom, one- or two-sided) with the one the report states, because the same test name can hide a different formula. If they differ, set the library's options to match, or keep the hand-written one and say why in one comment. Never switch method because the new numbers look better.
+```python
+# Before
+def holm(p):
+    order = np.argsort(p)
+    adjusted = np.maximum.accumulate((len(p) - np.arange(len(p))) * p[order])
+    out = np.empty(len(p))
+    out[order] = np.minimum(adjusted, 1)
+    return out
+
+p_holm = holm(p)
+
+# After
+p_holm = multipletests(p, method="holm")[1]
+```
+
+**18. Function or class used once**
+**Signals:** `load_data()`, `run_tests()`, `plot_forecast()`, `main()`, each called from one place; a class that only holds state for one run.
+**Rule:** write the body as ordinary cells. Keep a `def` when it is called from two or more places and no library covers it. Keep a class when the framework requires one (`nn.Module`) or no library offers the model. Do not paste the same block twice just to avoid a `def`.
+
+**19. Values the reader has to look up**
+**Signals:** `INK`, `PALE`, `ACCENT` constants for plot colors; quantile levels or horizons imported from a settings module; a helper `.py` that serves one notebook.
+**Rule:** put hex colors directly in the plot call. Write the short settings the analysis depends on in the notebook itself (`HORIZON = [1, 2, 3]`). Keep a shared module only for definitions that several notebooks must have in common, such as split dates.
+```python
+# Before
+ax.plot(dates, median, color=INK)
+
+# After
+ax.plot(dates, median, color="#1e40af")
+```
+
+**20. Layout that hides the analysis**
+**Signals:** one long cell with several outputs; figures collected at the end; sections marked with comment banners; dictionaries of diagnostics printed raw.
+**Rule:** follow the order of the analysis: load libraries, load data, data checks, preprocessing, exploration, modelling, evaluation. Use markdown headings for sections, small cells, and one output per cell. Show each figure at the step it belongs to.
+
+**21. Text that explains the notebook to the reader**
+**Signals:** "This notebook contains..."; a usage example in a dataset description; a comment on every block; comments that point to an audit or an earlier version.
+**Rule:** markdown is a title and section headings. A comment is a short label on a block whose purpose is not obvious (`# plot time series`) or a reason the code cannot show. Leave the other blocks without comments.
+
+**22. Generic or invented names**
+**Signals:** `utils`, `helpers`, `common`, `core` as names for new files; home-made translations of technical terms.
+**Rule:** name a file after what it holds. Keep the usual term (mask, cache, batch) when a translation is not in common use. This is about names you create; do not rename an existing module without asking.
+
+#### Checking a notebook
+
+1. Run the old and the new version on the same machine and data, and compare every output file and reported number by script, with a stated tolerance. If the full run is too long, test a reduced version and say which parts were not run in full.
+2. List everything the simplification removed: output columns, files, data checks, printed results. Keep a check that stops the run on bad data unless the owner agrees to drop it.
+3. Show the code before running it remotely, starting a long run or pushing it. "You can rerun it" is not approval of code the owner has not seen.
+
 ## What NOT to flag (false-positive guards)
 
 Severity 1 = justified. The pattern's *shape* is not the crime; the *lack of justification* is. Look for justification before flagging:
@@ -114,6 +169,7 @@ Severity 1 = justified. The pattern's *shape* is not the crime; the *lack of jus
 - **Defensive code at trust boundaries** — parsing user input, network payloads, plugin-supplied objects. Probing and broad-catch are legitimate exactly where data is untrusted (but should still log, not `pass`).
 - **Registries/ABCs in actual plugin systems** — if entry points load implementations dynamically, one *in-repo* implementation doesn't mean single-implementation.
 - **Duplication with a measured reason** — a hot-path copy with a benchmark comment; vendored code kept intentionally in sync.
+- **Blocks repeated across standalone notebooks** — when each notebook must run and be read on its own, the same block or class may appear in several of them. Check that the copies are identical; do not move them into a module. Within one notebook, or when notebooks are combined into one, define it once.
 - **`_v2` during a documented migration** — check git history / CHANGELOG before merging.
 - **Error swallowing that logs and is commented** — a deliberate resilience decision is the maintainer's to revisit, not yours.
 - **Style you merely dislike.** This skill removes *structural debt*, not formatting opinions — that's the linter's job.
@@ -143,22 +199,24 @@ Enter Guard mode when the user asks to prevent AI coding slop while implementing
 2. Trace the real types, invariants, and error behavior on the path being changed. Do not compensate for unknowns with probing chains or broad fallbacks.
 3. Identify the scope: exploratory code, an internal module, or a stable/public boundary. Look for documented migrations, compatibility requirements, and actual plugin loading before judging their shapes.
 
-**While coding — use five decision rules:**
+**While coding — use these decision rules:**
 - **Reuse before recreating** (patterns 1–3): extend or call what the repository already owns; do not fork helpers or standard-library behavior.
 - **Concrete before abstract** (patterns 4–7): keep a local need local; wait for a real second implementation before adding an abstraction, registry, global knob, or public API.
 - **Know before defending** (patterns 8–11): write against the actual contract; defensive flexibility belongs at real trust boundaries, not wherever the type was left unexamined.
 - **Explain why, not what** (patterns 12–14): comments record constraints and non-obvious reasons; remove narration, boilerplate, and implementation debris.
 - **Test behavior, not scaffolding** (patterns 15–16): assert externally meaningful behavior and failure cases, not merely that mocks were called.
+- **Write notebooks to be read** (patterns 17–22): use the library, inline what is used once, and keep values where they are used.
+- **Touch only what the task needs**: match the existing style; do not reformat, re-comment or rename adjacent code; remove only imports, variables and functions that your own change made unused. Every changed line should trace to the request.
 
 **After coding — audit the diff, index the repo:**
-1. Run the relevant tests and inspect only the current diff against the catalog. Duplication checks still search the whole repository.
+1. Run the relevant tests (for notebooks and analysis scripts, the steps in *Checking a notebook*) and inspect only the current diff against the catalog. Duplication checks still search the whole repository.
 2. Fix safe slop introduced by the current change. Do not opportunistically refactor unrelated pre-existing findings; report them separately.
 3. Record justified exemptions briefly. Expand into a full findings table only when meaningful debt or behavior risk remains.
 4. End with a compact guard audit, for example: reused existing helper; no new speculative API; one exploratory exemption; tests passed.
 
 ### Exploration is not production debt
 
-Exploration may justify temporary duplication, hard-coded values, parallel variants, or rough scripts, especially under `experiments/`, `scratch/`, `notebooks/`, and `prototypes/`. Treat these as severity 1 when they are contained and deliberate. The exemption ends when the code moves into a core package, stable API, shared module, or merge-ready path. Guard mode should preserve room to discover; hardening is where temporary branches converge and the normal catalog applies.
+Exploration may justify temporary duplication, hard-coded values, parallel variants, or rough scripts, especially under `experiments/`, `scratch/`, `notebooks/`, and `prototypes/`. Treat these as severity 1 when they are contained and deliberate. The exemption ends when the code moves into a core package, stable API, shared module, or merge-ready path. A notebook that someone else will read or examine is not exempt from patterns 17–22, even under `notebooks/`. Guard mode should preserve room to discover; hardening is where temporary branches converge and the normal catalog applies.
 
 **Scoping:** for a PR/diff, scan only changed files but check duplication against the *whole* repo. For a whole repo, go module by module; propose the order and let the maintainer prune. In Guard mode, constrain edits and the post-pass to the current task's diff unless broader cleanup was requested.
 
@@ -171,4 +229,6 @@ Exploration may justify temporary duplication, hard-coded values, parallel varia
 | One mega-commit fixing 9 patterns | Un-reviewable and un-revertable. One pattern-class per commit. |
 | Fixing before running the suite once | You can't tell "I broke it" from "it was broken." Oracle first. |
 | Rewriting working defensive code at a trust boundary | Untrusted input is the one place paranoia is correct. |
+| Replacing a hand-written test with the library's without comparing formulas | Defaults differ (lag weights, one- or two-sided). Check, then set the options or keep yours. |
+| Simplifying a notebook without mentioning the checks or columns that were dropped | List every removal, even when the main numbers match. |
 | Treating the catalog as a checklist to maximize | The goal is a healthier repo, not a body count. Severity 1 findings stay. |
